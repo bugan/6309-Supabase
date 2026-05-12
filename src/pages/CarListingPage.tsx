@@ -8,122 +8,44 @@ import { Breadcrumbs } from '../components/Breadcrumbs'
 import { CategoryIcon, CATEGORY_ICONS } from '../components/CategoryIcon'
 import { Filter } from '../components/ui/Filter'
 import { Button } from '../components/ui/Button'
+import { useVeiculos } from '../hooks/useVeiculos'
+import type { Veiculo } from '../types/veiculo'
 
-// ── Mock data ──────────────────────────────────────────────────────────────────
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
-interface MockVehicle {
-  id: string
-  title: string
-  subtitle: string
-  pricePerDay: number
-  imageUrl?: string
-  category: string
+function vehicleTitle(v: Veiculo) {
+  return v.ano ? `${v.marca} ${v.modelo} ${v.ano}` : `${v.marca} ${v.modelo}`
 }
 
-const MOCK_VEHICLES: MockVehicle[] = [
-  {
-    id: '1',
-    title: 'Hyundai HB20 2024',
-    subtitle: 'Hatch — Câmbio automático',
-    pricePerDay: 120,
-    category: 'hatch',
-  },
-  {
-    id: '2',
-    title: 'Toyota Corolla Cross 2023',
-    subtitle: 'SUV — Câmbio automático',
-    pricePerDay: 240,
-    category: 'suv',
-  },
-  {
-    id: '3',
-    title: 'Volkswagen Polo 2024',
-    subtitle: 'Hatch — Manual',
-    pricePerDay: 95,
-    category: 'hatch',
-  },
-  {
-    id: '4',
-    title: 'Fiat Pulse 2023',
-    subtitle: 'SUV — Automático',
-    pricePerDay: 175,
-    category: 'suv',
-  },
-  {
-    id: '5',
-    title: 'Honda Civic 2023',
-    subtitle: 'Sedan — Automático CVT',
-    pricePerDay: 200,
-    category: 'sedan',
-  },
-  {
-    id: '6',
-    title: 'Chevrolet Onix 2024',
-    subtitle: 'Hatch — Automático',
-    pricePerDay: 110,
-    category: 'hatch',
-  },
-  {
-    id: '7',
-    title: 'Jeep Compass 2023',
-    subtitle: 'SUV — Automático 4x4',
-    pricePerDay: 290,
-    category: 'suv',
-  },
-  {
-    id: '8',
-    title: 'Toyota Yaris 2024',
-    subtitle: 'Sedan — Automático',
-    pricePerDay: 145,
-    category: 'sedan',
-  },
-  {
-    id: '9',
-    title: 'Volkswagen T-Cross 2023',
-    subtitle: 'SUV — Automático',
-    pricePerDay: 210,
-    category: 'suv',
-  },
-  {
-    id: '10',
-    title: 'Renault Kwid 2024',
-    subtitle: 'Hatch — Manual',
-    pricePerDay: 85,
-    category: 'hatch',
-  },
-  {
-    id: '11',
-    title: 'Nissan Kicks 2023',
-    subtitle: 'SUV — CVT',
-    pricePerDay: 225,
-    category: 'suv',
-  },
-  {
-    id: '12',
-    title: 'Ford Territory 2023',
-    subtitle: 'SUV — Automático',
-    pricePerDay: 260,
-    category: 'suv',
-  },
-]
+function vehicleSubtitle(v: Veiculo) {
+  const cat = v.categoria.charAt(0).toUpperCase() + v.categoria.slice(1)
+  const trans =
+    v.transmissao === 'manual' ? 'Manual' :
+    v.transmissao === 'cvt'    ? 'CVT'    :
+                                 'Automático'
+  return `${cat} — ${trans}`
+}
+
+// ── Constants ─────────────────────────────────────────────────────────────────
 
 const SORT_OPTIONS = [
-  { label: 'Menor preço', value: 'price-asc' },
-  { label: 'Maior preço', value: 'price-desc' },
-  { label: 'Mais recentes', value: 'newest' },
-  { label: 'Mais populares', value: 'popular' },
+  { label: 'Menor preço',    value: 'price-asc'  },
+  { label: 'Maior preço',    value: 'price-desc' },
+  { label: 'Mais recentes',  value: 'newest'     },
+  { label: 'Mais populares', value: 'popular'    },
 ]
 
 const CATEGORY_OPTIONS = [
-  { label: 'Todos', value: '' },
-  { label: 'Hatch', value: 'hatch' },
-  { label: 'SUV', value: 'suv' },
-  { label: 'Sedan', value: 'sedan' },
+  { label: 'Todos',   value: ''       },
+  { label: 'Hatch',   value: 'hatch'  },
+  { label: 'SUV',     value: 'suv'    },
+  { label: 'Sedan',   value: 'sedan'  },
+  { label: 'Minivan', value: 'minivan'},
 ]
 
 const CARS_PER_PAGE = 8
 
-// ── Types ──────────────────────────────────────────────────────────────────────
+// ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface SearchParams {
   location?: string
@@ -133,25 +55,30 @@ export interface SearchParams {
   returnTime?: string
 }
 
-// ── Component ──────────────────────────────────────────────────────────────────
+// ── Component ─────────────────────────────────────────────────────────────────
 
 export function CarListingPage() {
   const navigate = useNavigate()
-  const [sortBy, setSortBy] = useState('price-asc')
+  const [sortBy, setSortBy]               = useState('price-asc')
   const [categoryFilter, setCategoryFilter] = useState('')
   const [activeFeature, setActiveFeature] = useState('')
-  const [visibleCount, setVisibleCount] = useState(CARS_PER_PAGE)
+  const [visibleCount, setVisibleCount]   = useState(CARS_PER_PAGE)
+  const [searchDates, setSearchDates]     = useState<{
+    dataRetirada?: string
+    dataDevolucao?: string
+  }>({})
 
-  // Filter by category dropdown
+  const { veiculos, loading, error } = useVeiculos(searchDates)
+
+  // Filter by category
   const filteredByCategory = categoryFilter
-    ? MOCK_VEHICLES.filter((v) => v.category === categoryFilter)
-    : MOCK_VEHICLES
+    ? veiculos.filter((v) => v.categoria === categoryFilter)
+    : veiculos
 
   // Sort
   const sorted = [...filteredByCategory].sort((a, b) => {
-    if (sortBy === 'price-asc') return a.pricePerDay - b.pricePerDay
-    if (sortBy === 'price-desc') return b.pricePerDay - a.pricePerDay
-    // 'newest' and 'popular' keep insertion order (mock)
+    if (sortBy === 'price-asc')  return a.preco_por_dia - b.preco_por_dia
+    if (sortBy === 'price-desc') return b.preco_por_dia - a.preco_por_dia
     return 0
   })
 
@@ -166,13 +93,27 @@ export function CarListingPage() {
     setVisibleCount((c) => c + CARS_PER_PAGE)
   }
 
+  function handleSearch(params: {
+    location: string
+    pickupDate: string
+    pickupTime: string
+    returnDate: string
+    returnTime: string
+  }) {
+    setSearchDates({
+      dataRetirada:  params.pickupDate || undefined,
+      dataDevolucao: params.returnDate || undefined,
+    })
+    setVisibleCount(CARS_PER_PAGE)
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-neutral-background">
       {/* Header */}
       <Header />
 
       {/* Search bar */}
-      <CarSearchBar onSearch={(p) => console.log('new search', p)} />
+      <CarSearchBar onSearch={handleSearch} />
 
       {/* Main content */}
       <main className="flex-1 max-w-[1480px] mx-auto w-full px-md md:px-lg py-xl flex flex-col gap-lg">
@@ -190,10 +131,11 @@ export function CarListingPage() {
           <h1 className="font-exo font-bold text-heading-sm text-neutral-black">
             Veículos disponíveis
           </h1>
-          <p className="font-inter text-body-md text-neutral-text">
-            {sorted.length} {sorted.length === 1 ? 'veículo encontrado' : 'veículos encontrados'}
-            {''}
-          </p>
+          {!loading && (
+            <p className="font-inter text-body-md text-neutral-text">
+              {sorted.length} {sorted.length === 1 ? 'veículo encontrado' : 'veículos encontrados'}
+            </p>
+          )}
         </div>
 
         {/* Feature category icons filter row */}
@@ -238,16 +180,22 @@ export function CarListingPage() {
         </div>
 
         {/* Vehicle grid */}
-        {visible.length > 0 ? (
+        {loading ? (
+          <div className="flex justify-center items-center py-xl">
+            <span className="material-icons text-[48px] text-neutral-details animate-spin">sync</span>
+          </div>
+        ) : error ? (
+          <p className="font-inter text-body-md text-red-500 text-center py-xl">{error}</p>
+        ) : visible.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-lg justify-items-center">
             {visible.map((vehicle) => (
               <VehicleCard
                 key={vehicle.id}
                 size="lg"
-                title={vehicle.title}
-                subtitle={vehicle.subtitle}
-                pricePerDay={vehicle.pricePerDay}
-                imageUrl={vehicle.imageUrl}
+                title={vehicleTitle(vehicle)}
+                subtitle={vehicleSubtitle(vehicle)}
+                pricePerDay={vehicle.preco_por_dia}
+                imageUrl={vehicle.imagem_url ?? undefined}
                 onDetailsClick={() => navigate(`/carros/${vehicle.id}`)}
               />
             ))}
@@ -266,6 +214,7 @@ export function CarListingPage() {
                 setCategoryFilter('')
                 setActiveFeature('')
                 setVisibleCount(CARS_PER_PAGE)
+                setSearchDates({})
               }}
             >
               Limpar filtros
@@ -274,7 +223,7 @@ export function CarListingPage() {
         )}
 
         {/* Load more */}
-        {hasMore && (
+        {hasMore && !loading && (
           <div className="flex justify-center pt-md">
             <Button variant="secondary" onClick={handleLoadMore}>
               Ver mais veículos
