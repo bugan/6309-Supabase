@@ -7,7 +7,13 @@
       "Bash(npm run *)",
       "mcp__2311bd5a-7dd7-410b-b14d-aa7978ca1b11__list_tables",
       "mcp__2311bd5a-7dd7-410b-b14d-aa7978ca1b11__execute_sql",
-      "mcp__2311bd5a-7dd7-410b-b14d-aa7978ca1b11__get_project_url"
+      "mcp__2311bd5a-7dd7-410b-b14d-aa7978ca1b11__get_project_url",
+      "mcp__2311bd5a-7dd7-410b-b14d-aa7978ca1b11__list_projects",
+      "Bash(npx tsc *)",
+      "Bash(npx vite *)",
+      "mcp__3bd392d3-c51a-4e20-bfc5-3fa29fca2b4a__get_metadata",
+      "mcp__3bd392d3-c51a-4e20-bfc5-3fa29fca2b4a__get_screenshot",
+      "mcp__2311bd5a-7dd7-410b-b14d-aa7978ca1b11__get_publishable_keys"
     ]
   }
 }

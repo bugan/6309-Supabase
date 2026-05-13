@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { TextField } from '../components/ui/TextField'
 import { PasswordField } from '../components/ui/PasswordField'
 import { Button } from '../components/ui/Button'
+import { supabase } from '../lib/supabase'
 import logoSrc from '../assets/logo.svg'
 import googleIconSrc from '../assets/google-icon.svg'
 
@@ -17,6 +18,8 @@ export function AuthPage() {
   // Login state
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPassword, setLoginPassword] = useState('')
+  const [loginError, setLoginError] = useState('')
+  const [loginLoading, setLoginLoading] = useState(false)
 
   // Register state
   const [regName, setRegName] = useState('')
@@ -25,16 +28,32 @@ export function AuthPage() {
   const [regConfirm, setRegConfirm] = useState('')
   const [regError, setRegError] = useState('')
   const [regSuccess, setRegSuccess] = useState(false)
+  const [regLoading, setRegLoading] = useState(false)
 
-  function handleLogin(e: FormEvent) {
+  async function handleLogin(e: FormEvent) {
     e.preventDefault()
-    // TODO: integrar com auth
+    setLoginError('')
+    setLoginLoading(true)
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: loginEmail,
+      password: loginPassword,
+    })
+
+    setLoginLoading(false)
+
+    if (error) {
+      setLoginError('E-mail ou senha incorretos. Tente novamente.')
+      return
+    }
+
     navigate('/')
   }
 
-  function handleRegister(e: FormEvent) {
+  async function handleRegister(e: FormEvent) {
     e.preventDefault()
     setRegError('')
+
     if (regPassword !== regConfirm) {
       setRegError('As senhas não coincidem.')
       return
@@ -43,8 +62,32 @@ export function AuthPage() {
       setRegError('A senha precisa ter pelo menos 6 caracteres.')
       return
     }
-    // TODO: integrar com auth
+
+    setRegLoading(true)
+
+    const { error } = await supabase.auth.signUp({
+      email: regEmail,
+      password: regPassword,
+      options: {
+        data: { full_name: regName },
+      },
+    })
+
+    setRegLoading(false)
+
+    if (error) {
+      setRegError(error.message)
+      return
+    }
+
     setRegSuccess(true)
+  }
+
+  async function handleGoogleLogin() {
+    await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    })
   }
 
   return (
@@ -79,7 +122,7 @@ export function AuthPage() {
                   ? 'border-primary text-primary font-bold'
                   : 'border-transparent text-neutral-text hover:text-primary'
               }`}
-              onClick={() => { setTab('login'); setRegError('') }}
+              onClick={() => { setTab('login'); setLoginError(''); setRegError('') }}
             >
               Entrar
             </button>
@@ -89,7 +132,7 @@ export function AuthPage() {
                   ? 'border-primary text-primary font-bold'
                   : 'border-transparent text-neutral-text hover:text-primary'
               }`}
-              onClick={() => { setTab('register'); setRegError(''); setRegSuccess(false) }}
+              onClick={() => { setTab('register'); setLoginError(''); setRegError(''); setRegSuccess(false) }}
             >
               Criar conta
             </button>
@@ -114,8 +157,12 @@ export function AuthPage() {
                 autoComplete="current-password"
               />
 
-              <Button type="submit" variant="primary" className="w-full">
-                Entrar
+              {loginError && (
+                <p className="font-inter text-body-sm text-feedback-negative">{loginError}</p>
+              )}
+
+              <Button type="submit" variant="primary" className="w-full" disabled={loginLoading}>
+                {loginLoading ? 'Entrando...' : 'Entrar'}
               </Button>
 
               <button
@@ -132,6 +179,7 @@ export function AuthPage() {
                 variant="ghost-google"
                 className="w-full"
                 icon={<img src={googleIconSrc} alt="Google" className="w-5 h-5" />}
+                onClick={handleGoogleLogin}
               >
                 Google
               </Button>
@@ -176,8 +224,8 @@ export function AuthPage() {
                 <p className="font-inter text-body-sm text-feedback-negative">{regError}</p>
               )}
 
-              <Button type="submit" variant="primary" className="w-full">
-                Criar conta
+              <Button type="submit" variant="primary" className="w-full" disabled={regLoading}>
+                {regLoading ? 'Criando conta...' : 'Criar conta'}
               </Button>
 
               <Divider label="Ou cadastrar com" />
@@ -187,6 +235,7 @@ export function AuthPage() {
                 variant="ghost-google"
                 className="w-full"
                 icon={<img src={googleIconSrc} alt="Google" className="w-5 h-5" />}
+                onClick={handleGoogleLogin}
               >
                 Google
               </Button>
@@ -196,9 +245,7 @@ export function AuthPage() {
           {/* ── Sucesso do cadastro ── */}
           {tab === 'register' && regSuccess && (
             <div className="flex flex-col items-center gap-md text-center">
-              <span className="material-icons text-[64px] text-feedback-positive">
-                check_circle
-              </span>
+              <span className="material-icons text-[64px] text-feedback-positive">check_circle</span>
               <h2 className="font-exo font-bold text-heading-xs text-secondary">
                 Conta criada com sucesso!
               </h2>

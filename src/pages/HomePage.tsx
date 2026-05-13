@@ -27,6 +27,19 @@ function vehicleSubtitle(v: Veiculo) {
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
+const FEATURE_FILTERS: Record<string, (v: Veiculo) => boolean> = {
+  'ac':        (v) => v.ar_condicionado,
+  'lock':      (v) => v.trava_eletrica,
+  'electric':  (v) => v.eletrico,
+  'abs':       (v) => v.freio_abs,
+  'luggage-3': (v) => (v.capacidade_malas ?? 0) >= 3,
+  'luggage-2': (v) => (v.capacidade_malas ?? 0) >= 2,
+  'manual':    (v) => v.transmissao === 'manual',
+  'steering':  (v) => v.direcao_hidraulica,
+  'people-4':  (v) => (v.capacidade_passageiros ?? 0) >= 4,
+  'people-5':  (v) => (v.capacidade_passageiros ?? 0) >= 5,
+}
+
 const CATEGORY_FILTER_OPTIONS = [
   { label: 'Todas as categorias', value: '' },
   { label: 'Hatch',   value: 'hatch'   },
@@ -48,17 +61,16 @@ export function HomePage() {
   const [activeCategory, setActiveCategory]                 = useState('')
   const [selectedFilterCategory, setSelectedFilterCategory] = useState('')
   const [sortOrder, setSortOrder]                           = useState('')
-  const [searchDates, setSearchDates]                       = useState<{
+  const [filtros, setFiltros] = useState<{
     dataRetirada?: string
     dataDevolucao?: string
+    localidade?: string
   }>({})
 
-  const { veiculos, loading, error } = useVeiculos(searchDates)
+  const { veiculos, loading, error } = useVeiculos(filtros)
 
   function handleCategoryIconClick(value: string) {
-    const next = activeCategory === value ? '' : value
-    setActiveCategory(next)
-    setSelectedFilterCategory(next)
+    setActiveCategory((prev) => (prev === value ? '' : value))
   }
 
   function handleSearch(params: {
@@ -68,14 +80,16 @@ export function HomePage() {
     returnDate: string
     returnTime: string
   }) {
-    setSearchDates({
-      dataRetirada:  params.pickupDate  || undefined,
-      dataDevolucao: params.returnDate  || undefined,
+    setFiltros({
+      dataRetirada:  params.pickupDate || undefined,
+      dataDevolucao: params.returnDate || undefined,
+      localidade:    params.location   || undefined,
     })
   }
 
   const filteredVehicles = veiculos
     .filter((v) => selectedFilterCategory ? v.categoria === selectedFilterCategory : true)
+    .filter((v) => activeCategory ? (FEATURE_FILTERS[activeCategory]?.(v) ?? true) : true)
     .sort((a, b) => {
       if (sortOrder === 'price-asc')  return a.preco_por_dia - b.preco_por_dia
       if (sortOrder === 'price-desc') return b.preco_por_dia - a.preco_por_dia
@@ -169,7 +183,7 @@ export function HomePage() {
                   title={vehicleTitle(vehicle)}
                   subtitle={vehicleSubtitle(vehicle)}
                   pricePerDay={vehicle.preco_por_dia}
-                  imageUrl={vehicle.imagem_url ?? undefined}
+                  imageUrl={vehicle.imagens_veiculo[0]?.url}
                   onDetailsClick={() => navigate(`/carros/${vehicle.id}`)}
                 />
               ))}

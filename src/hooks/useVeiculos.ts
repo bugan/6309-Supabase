@@ -9,19 +9,20 @@ export function useVeiculos(filtros?: FiltrosVeiculo) {
 
   const dataRetirada = filtros?.dataRetirada
   const dataDevolucao = filtros?.dataDevolucao
+  const localidade = filtros?.localidade
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     setError(null)
 
-    fetchVeiculos({ dataRetirada, dataDevolucao })
+    fetchVeiculos({ dataRetirada, dataDevolucao, localidade })
       .then((data) => { if (!cancelled) setVeiculos(data) })
       .catch((err: Error) => { if (!cancelled) setError(err.message) })
       .finally(() => { if (!cancelled) setLoading(false) })
 
     return () => { cancelled = true }
-  }, [dataRetirada, dataDevolucao])
+  }, [dataRetirada, dataDevolucao, localidade])
 
   return { veiculos, loading, error }
 }

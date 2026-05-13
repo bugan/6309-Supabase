@@ -64,12 +64,20 @@ export function CarListingPage() {
   const [categoryFilter, setCategoryFilter] = useState('')
   const [activeFeature, setActiveFeature] = useState('')
   const [visibleCount, setVisibleCount]   = useState(CARS_PER_PAGE)
-  const [searchDates, setSearchDates]     = useState<{
+  const [filtros, setFiltros] = useState<{
     dataRetirada?: string
     dataDevolucao?: string
+    localidade?: string
   }>({})
+  const [searchContext, setSearchContext] = useState<{
+    location: string
+    pickupDate: string
+    pickupTime: string
+    returnDate: string
+    returnTime: string
+  }>({ location: '', pickupDate: '', pickupTime: '', returnDate: '', returnTime: '' })
 
-  const { veiculos, loading, error } = useVeiculos(searchDates)
+  const { veiculos, loading, error } = useVeiculos(filtros)
 
   // Filter by category
   const filteredByCategory = categoryFilter
@@ -101,9 +109,11 @@ export function CarListingPage() {
     returnDate: string
     returnTime: string
   }) {
-    setSearchDates({
+    setSearchContext(params)
+    setFiltros({
       dataRetirada:  params.pickupDate || undefined,
       dataDevolucao: params.returnDate || undefined,
+      localidade:    params.location   || undefined,
     })
     setVisibleCount(CARS_PER_PAGE)
   }
@@ -196,8 +206,8 @@ export function CarListingPage() {
                 title={vehicleTitle(vehicle)}
                 subtitle={vehicleSubtitle(vehicle)}
                 pricePerDay={vehicle.preco_por_dia}
-                imageUrl={vehicle.imagem_url ?? undefined}
-                onDetailsClick={() => navigate(`/carros/${vehicle.id}`)}
+                imageUrl={vehicle.imagens_veiculo[0]?.url}
+                onDetailsClick={() => navigate(`/carros/${vehicle.id}`, { state: searchContext })}
               />
             ))}
           </div>
@@ -215,7 +225,7 @@ export function CarListingPage() {
                 setCategoryFilter('')
                 setActiveFeature('')
                 setVisibleCount(CARS_PER_PAGE)
-                setSearchDates({})
+                setFiltros({})
               }}
             >
               Limpar filtros

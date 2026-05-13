@@ -7,6 +7,11 @@ export interface Grupo {
   nome: string
 }
 
+export interface ImagemVeiculo {
+  url: string
+  ordem: number
+}
+
 export interface Veiculo {
   id: string
   created_at: string
@@ -29,4 +34,5 @@ export interface Veiculo {
   grupo_id: string | null
   marcas: Marca
   grupos: Grupo | null
+  imagens_veiculo: ImagemVeiculo[]
 }
