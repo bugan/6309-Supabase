@@ -14,7 +14,8 @@ import type { Veiculo } from '../types/veiculo'
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function vehicleTitle(v: Veiculo) {
-  return v.ano ? `${v.marca} ${v.modelo} ${v.ano}` : `${v.marca} ${v.modelo}`
+  const marca = v.marcas.nome
+  return v.ano ? `${marca} ${v.modelo} ${v.ano}` : `${marca} ${v.modelo}`
 }
 
 function vehicleSubtitle(v: Veiculo) {

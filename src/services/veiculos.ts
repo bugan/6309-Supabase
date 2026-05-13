@@ -9,7 +9,7 @@ export interface FiltrosVeiculo {
 export async function fetchVeiculos(filtros?: FiltrosVeiculo): Promise<Veiculo[]> {
   const { data, error } = await supabase
     .from('veiculos')
-    .select('*')
+    .select('*, marcas(nome, logo_url), grupos(nome)')
     .eq('disponivel', true)
     .order('preco_por_dia', { ascending: true })
 
