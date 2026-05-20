@@ -4,6 +4,7 @@ import { CarListingPage } from './pages/CarListingPage'
 import { CarDetailPage } from './pages/CarDetailPage'
 import { ReservationPage } from './pages/ReservationPage'
 import { AuthPage } from './pages/AuthPage'
+import { CadastroVeiculoPage } from './pages/CadastroVeiculoPage'
 
 export default function App() {
   return (
@@ -14,6 +15,7 @@ export default function App() {
         <Route path="/carros/:id" element={<CarDetailPage />} />
         <Route path="/reserva/:id" element={<ReservationPage />} />
         <Route path="/auth" element={<AuthPage />} />
+        <Route path="/cadastro" element={<CadastroVeiculoPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

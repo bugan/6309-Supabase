@@ -17,11 +17,14 @@ function vehicleTitle(v: Veiculo) {
 }
 
 function vehicleSubtitle(v: Veiculo) {
-  const cat = v.categoria.charAt(0).toUpperCase() + v.categoria.slice(1)
+  const cat = v.categoria
+    ? v.categoria.charAt(0).toUpperCase() + v.categoria.slice(1)
+    : 'Sem categoria'
   const trans =
     v.transmissao === 'manual' ? 'Manual' :
     v.transmissao === 'cvt'    ? 'CVT'    :
-                                 'Automático'
+    v.transmissao              ? 'Automático'
+                               : 'Sem transmissão'
   return `${cat} — ${trans}`
 }
 
