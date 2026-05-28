@@ -205,7 +205,7 @@ export function ReservationPage() {
   if (success) {
     return (
       <div className="min-h-screen flex flex-col bg-neutral-background">
-        <Header isLoggedIn />
+        <Header />
         <main className="flex-1 flex items-center justify-center px-md py-xl">
           <div className="bg-white rounded-xs shadow-elevation-2 p-xl flex flex-col items-center gap-lg text-center max-w-[480px]">
             <span className="material-icons text-[72px] text-feedback-positive">check_circle</span>
@@ -228,7 +228,7 @@ export function ReservationPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-neutral-background">
-      <Header isLoggedIn />
+      <Header />
 
       <main className="flex-1 w-full max-w-[1480px] mx-auto px-md md:px-lg py-xl">
         <Breadcrumbs

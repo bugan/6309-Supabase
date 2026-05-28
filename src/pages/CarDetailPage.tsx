@@ -117,7 +117,7 @@ export function CarDetailPage() {
   if (loading) {
     return (
       <div className="min-h-screen flex flex-col bg-neutral-background">
-        <Header isLoggedIn={false} />
+        <Header />
         <div className="flex-1 flex items-center justify-center">
           <span className="material-icons text-[48px] text-neutral-details animate-spin">sync</span>
         </div>
@@ -128,7 +128,7 @@ export function CarDetailPage() {
   if (error || !vehicle) {
     return (
       <div className="min-h-screen flex flex-col bg-neutral-background">
-        <Header isLoggedIn={false} />
+        <Header />
         <div className="flex-1 flex flex-col items-center justify-center gap-md">
           <span className="material-icons text-[64px] text-neutral-details">error_outline</span>
           <p className="font-inter text-body-lg text-neutral-text">
@@ -153,7 +153,9 @@ export function CarDetailPage() {
     ? `${vehicle.marcas.nome} ${vehicle.modelo} ${vehicle.ano}`
     : `${vehicle.marcas.nome} ${vehicle.modelo}`
 
-  const catLabel = vehicle.categoria.charAt(0).toUpperCase() + vehicle.categoria.slice(1)
+  const catLabel = vehicle.categoria
+    ? vehicle.categoria.charAt(0).toUpperCase() + vehicle.categoria.slice(1)
+    : ''
   const transLabel =
     vehicle.transmissao === 'manual' ? 'Manual' :
     vehicle.transmissao === 'cvt'    ? 'CVT'    :
@@ -216,7 +218,7 @@ export function CarDetailPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-neutral-background">
-      <Header isLoggedIn={false} />
+      <Header />
 
       <div className="max-w-[1480px] mx-auto w-full px-md md:px-lg pt-md">
         <Breadcrumbs

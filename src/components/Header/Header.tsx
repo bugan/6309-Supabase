@@ -1,24 +1,56 @@
 import { useState } from 'react'
+import { useNavigate, Link } from 'react-router-dom'
 import { SearchField } from '../ui/SearchField'
 import { Button } from '../ui/Button'
+import { useAuth } from '../../contexts/AuthContext'
 import logoSrc from '../../assets/logo.svg'
 
-interface HeaderProps {
-  isLoggedIn?: boolean
-  userName?: string
-  onLoginClick?: () => void
-  onRegisterClick?: () => void
-  onLogoutClick?: () => void
-}
-
-export function Header({
-  isLoggedIn = false,
-  userName,
-  onLoginClick,
-  onRegisterClick,
-  onLogoutClick,
-}: HeaderProps) {
+export function Header() {
+  const { user, loading, signOut } = useAuth()
+  const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
+
+  const isLoggedIn = !loading && !!user
+  const userName   = user?.user_metadata?.full_name ?? user?.email ?? 'Minha conta'
+
+  async function handleLogout() {
+    await signOut()
+    navigate('/')
+  }
+
+  const loggedInNav = (
+    <>
+      <Link
+        to="/perfil"
+        className="flex items-center gap-xs font-inter text-body-md text-neutral-text hover:text-primary transition-colors"
+      >
+        <span className="material-icons text-[20px]">account_circle</span>
+        {userName}
+      </Link>
+      <Button variant="ghost" onClick={handleLogout}>
+        Sair
+      </Button>
+    </>
+  )
+
+  const loggedOutNav = (
+    <>
+      <button
+        onClick={() => navigate('/auth?tab=register')}
+        className="flex items-center gap-xs font-inter text-body-md text-neutral-text hover:text-primary transition-colors cursor-pointer"
+      >
+        <span className="material-icons text-[20px]">account_circle</span>
+        Cadastro
+      </button>
+      <button
+        onClick={() => navigate('/auth')}
+        className="flex items-center gap-xs font-inter text-body-md text-neutral-text hover:text-primary transition-colors cursor-pointer"
+      >
+        <span className="material-icons text-[20px]">login</span>
+        Login
+      </button>
+    </>
+  )
 
   return (
     <header className="bg-white shadow-elevation-1 sticky top-0 z-40">
@@ -35,34 +67,7 @@ export function Header({
 
         {/* Desktop nav */}
         <nav className="hidden md:flex items-center gap-md">
-          {isLoggedIn ? (
-            <>
-              <span className="flex items-center gap-xs font-inter text-body-md text-neutral-text">
-                <span className="material-icons text-[20px]">account_circle</span>
-                {userName ?? 'Minha conta'}
-              </span>
-              <Button variant="ghost" onClick={onLogoutClick}>
-                Sair
-              </Button>
-            </>
-          ) : (
-            <>
-              <button
-                onClick={onRegisterClick}
-                className="flex items-center gap-xs font-inter text-body-md text-neutral-text hover:text-primary transition-colors cursor-pointer"
-              >
-                <span className="material-icons text-[20px]">account_circle</span>
-                Cadastro
-              </button>
-              <button
-                onClick={onLoginClick}
-                className="flex items-center gap-xs font-inter text-body-md text-neutral-text hover:text-primary transition-colors cursor-pointer"
-              >
-                <span className="material-icons text-[20px]">login</span>
-                Login
-              </button>
-            </>
-          )}
+          {isLoggedIn ? loggedInNav : loggedOutNav}
         </nav>
 
         {/* Mobile hamburger */}
@@ -81,25 +86,29 @@ export function Header({
           <SearchField />
           {isLoggedIn ? (
             <>
-              <span className="flex items-center gap-xs font-inter text-body-md text-neutral-text">
+              <Link
+                to="/perfil"
+                className="flex items-center gap-xs font-inter text-body-md text-neutral-text"
+                onClick={() => setMenuOpen(false)}
+              >
                 <span className="material-icons text-[20px]">account_circle</span>
-                {userName ?? 'Minha conta'}
-              </span>
-              <Button variant="ghost" onClick={onLogoutClick} className="w-full">
+                {userName}
+              </Link>
+              <Button variant="ghost" onClick={handleLogout} className="w-full">
                 Sair
               </Button>
             </>
           ) : (
             <>
               <button
-                onClick={onRegisterClick}
+                onClick={() => { navigate('/auth?tab=register'); setMenuOpen(false) }}
                 className="flex items-center gap-xs font-inter text-body-md text-neutral-text"
               >
                 <span className="material-icons text-[20px]">account_circle</span>
                 Cadastro
               </button>
               <button
-                onClick={onLoginClick}
+                onClick={() => { navigate('/auth'); setMenuOpen(false) }}
                 className="flex items-center gap-xs font-inter text-body-md text-neutral-text"
               >
                 <span className="material-icons text-[20px]">login</span>

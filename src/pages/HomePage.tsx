@@ -60,7 +60,6 @@ const SORT_OPTIONS = [
 
 export function HomePage() {
   const navigate = useNavigate()
-  const [loggedIn, setLoggedIn]                             = useState(false)
   const [activeCategory, setActiveCategory]                 = useState('')
   const [selectedFilterCategory, setSelectedFilterCategory] = useState('')
   const [sortOrder, setSortOrder]                           = useState('')
@@ -69,6 +68,13 @@ export function HomePage() {
     dataDevolucao?: string
     localidade?: string
   }>({})
+  const [searchContext, setSearchContext] = useState<{
+    location: string
+    pickupDate: string
+    pickupTime: string
+    returnDate: string
+    returnTime: string
+  }>({ location: '', pickupDate: '', pickupTime: '', returnDate: '', returnTime: '' })
 
   const { veiculos, loading, error } = useVeiculos(filtros)
 
@@ -83,6 +89,7 @@ export function HomePage() {
     returnDate: string
     returnTime: string
   }) {
+    setSearchContext(params)
     setFiltros({
       dataRetirada:  params.pickupDate || undefined,
       dataDevolucao: params.returnDate || undefined,
@@ -102,13 +109,7 @@ export function HomePage() {
   return (
     <div className="min-h-screen flex flex-col bg-neutral-background">
       {/* ── Header ── */}
-      <Header
-        isLoggedIn={loggedIn}
-        userName="João Silva"
-        onLoginClick={() => navigate('/auth')}
-        onRegisterClick={() => navigate('/auth?tab=register')}
-        onLogoutClick={() => setLoggedIn(false)}
-      />
+      <Header />
 
       {/* ── Search bar ── */}
       <CarSearchBar onSearch={handleSearch} />
@@ -187,7 +188,7 @@ export function HomePage() {
                   subtitle={vehicleSubtitle(vehicle)}
                   pricePerDay={vehicle.preco_por_dia}
                   imageUrl={vehicle.imagens_veiculo[0]?.url}
-                  onDetailsClick={() => navigate(`/carros/${vehicle.id}`)}
+                  onDetailsClick={() => navigate(`/carros/${vehicle.id}`, { state: searchContext })}
                 />
               ))}
             </div>
