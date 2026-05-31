@@ -127,7 +127,26 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // ── 5. Chamada atômica via RPC ───────────────────────────────────────────
+  // ── 5. Verificação de existência do veículo ──────────────────────────────
+  const { data: veiculoExiste, error: veiculoErr } = await supabase
+    .from('veiculos')
+    .select('id')
+    .eq('id', veiculo_id)
+    .maybeSingle()
+
+  if (veiculoErr) {
+    console.error(`[reserve-car] erro ao verificar veículo ${JSON.stringify({ veiculo_id, user_id: user.id, error: veiculoErr.message })}`)
+    return json({ error: 'Erro interno ao verificar o veículo' }, 500)
+  }
+
+  if (!veiculoExiste) {
+    console.warn(`[reserve-car] veículo não encontrado ${JSON.stringify({ veiculo_id, user_id: user.id })}`)
+    return json({ error: 'Veículo não encontrado', veiculo_id }, 404)
+  }
+
+  // ── 6. Chamada atômica via RPC ───────────────────────────────────────────
+  console.info(`[reserve-car] iniciando reserva ${JSON.stringify({ veiculo_id, user_id: user.id, start_at: startDate.toISOString(), end_at: endDate.toISOString() })}`)
+
   const { data, error: rpcError } = await supabase.rpc('reservar_veiculo_atomico', {
     p_veiculo_id:          veiculo_id,
     p_start_at:            startDate.toISOString(),
@@ -144,6 +163,7 @@ Deno.serve(async (req: Request) => {
     const msg = rpcError.message ?? ''
 
     if (msg.includes('VEICULO_INDISPONIVEL') || msg.includes('VEICULO_BLOQUEADO')) {
+      console.warn(`[reserve-car] veículo indisponível no período ${JSON.stringify({ veiculo_id, user_id: user.id, start_at: startDate.toISOString(), end_at: endDate.toISOString() })}`)
       return json({
         error: 'CAR_UNAVAILABLE',
         details: {
@@ -155,26 +175,31 @@ Deno.serve(async (req: Request) => {
     }
 
     if (msg.includes('FORBIDDEN')) {
+      console.warn(`[reserve-car] acesso negado ${JSON.stringify({ veiculo_id, user_id: user.id })}`)
       return json({ error: 'Acesso negado' }, 403)
     }
 
     if (msg.includes('IDEMPOTENCY_CONFLICT')) {
+      console.warn(`[reserve-car] conflito de idempotency key ${JSON.stringify({ veiculo_id, user_id: user.id, idempotency_key: idempotencyKey })}`)
       return json({
         error: 'A Idempotency-Key foi usada com parâmetros diferentes',
       }, 422)
     }
 
-    // Erros de FK (cliente não cadastrado, veículo inexistente, etc.)
+    // Erros de FK (cliente não cadastrado, filial inexistente, etc.)
     if (msg.includes('foreign key') || msg.includes('violates')) {
-      return json({ error: 'Dados inválidos: veículo ou filial não encontrados' }, 400)
+      console.warn(`[reserve-car] FK violation ${JSON.stringify({ veiculo_id, user_id: user.id, msg })}`)
+      return json({ error: 'Dados inválidos: filial não encontrada' }, 400)
     }
 
     // Erro inesperado — não expor detalhes internos
-    console.error('[reserve-car] rpc error:', rpcError.code, rpcError.hint)
+    console.error(`[reserve-car] rpc error inesperado ${JSON.stringify({ veiculo_id, user_id: user.id, code: rpcError.code, hint: rpcError.hint, msg })}`)
     return json({ error: 'Erro interno ao processar a reserva' }, 500)
   }
 
-  // ── 6. Sucesso ───────────────────────────────────────────────────────────
+  // ── 7. Sucesso ───────────────────────────────────────────────────────────
+  console.info(`[reserve-car] reserva criada com sucesso ${JSON.stringify({ locacao_id: data.locacao_id, veiculo_id: data.veiculo_id, user_id: user.id, start_at: data.start_at, end_at: data.end_at, status: data.status })}`)
+
   return json({
     locacao_id: data.locacao_id,
     veiculo_id: data.veiculo_id,
