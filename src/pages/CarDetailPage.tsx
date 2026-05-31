@@ -4,13 +4,21 @@ import { Header } from '../components/Header'
 import { Footer } from '../components/Footer'
 import { Breadcrumbs } from '../components/Breadcrumbs'
 import { ProtectionCard } from '../components/ProtectionCard'
+import { ReservationForm } from '../components/ReservationForm'
 import { Button } from '../components/ui/Button'
 import { IconArrowButton } from '../components/ui/Button'
 import { fetchVeiculoById } from '../services/veiculos'
 import { fetchPlanosProtecao } from '../services/protecao'
+import { useReserveCar } from '../hooks/useReserveCar'
+import { useAuth } from '../contexts/AuthContext'
 import type { Veiculo } from '../types/veiculo'
 import type { PlanoProtecao } from '../types/protecao'
+import type { ReservationFormValues, ReserveCarError } from '../types/reservas'
 import { TIER_BY_NAME } from '../types/protecao'
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+const FORM_ID = 'reservation-dates-form'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -24,16 +32,23 @@ interface SearchState {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function calcDays(from?: string, to?: string): number {
-  if (!from || !to) return 1
-  const diff = new Date(to).getTime() - new Date(from).getTime()
+/** Calcula o número de diárias a partir dos valores do formulário */
+function calcDays(v: ReservationFormValues): number {
+  if (!v.pickupDate || !v.pickupTime || !v.returnDate || !v.returnTime) return 1
+  const start = new Date(`${v.pickupDate}T${v.pickupTime}:00`).getTime()
+  const end   = new Date(`${v.returnDate}T${v.returnTime}:00`).getTime()
+  const diff  = end - start
+  if (diff <= 0) return 1
   return Math.max(1, Math.ceil(diff / (1000 * 60 * 60 * 24)))
 }
 
-function formatDate(dateStr?: string): string {
-  if (!dateStr) return '—'
-  const [y, m, d] = dateStr.split('-')
-  return `${d}/${m}/${y}`
+/** Converte data + horário em ISO 8601 UTC */
+function toISO(date: string, time: string): string {
+  return new Date(`${date}T${time}:00`).toISOString()
+}
+
+function formatCurrency(value: number): string {
+  return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
 function buildFeatures(v: Veiculo) {
@@ -42,12 +57,12 @@ function buildFeatures(v: Veiculo) {
     v.transmissao === 'cvt'    ? 'Câmbio CVT'    :
                                  'Câmbio automático'
   return [
-    v.ar_condicionado          ? { icon: 'ac_unit',                  label: 'Ar cond.'  } : null,
-    v.trava_eletrica           ? { icon: 'lock',                     label: 'Travas'    } : null,
-    v.freio_abs                ? { icon: 'settings',                 label: 'Freio ABS' } : null,
-                                 { icon: 'settings_input_component', label: transLabel  },
-    v.capacidade_passageiros   ? { icon: 'groups',   label: `${v.capacidade_passageiros} pessoas` } : null,
-    v.capacidade_malas         ? { icon: 'luggage',  label: `${v.capacidade_malas} malas`         } : null,
+    v.ar_condicionado        ? { icon: 'ac_unit',                  label: 'Ar cond.'  } : null,
+    v.trava_eletrica         ? { icon: 'lock',                     label: 'Travas'    } : null,
+    v.freio_abs              ? { icon: 'settings',                 label: 'Freio ABS' } : null,
+                               { icon: 'settings_input_component', label: transLabel  },
+    v.capacidade_passageiros ? { icon: 'groups',  label: `${v.capacidade_passageiros} pessoas` } : null,
+    v.capacidade_malas       ? { icon: 'luggage', label: `${v.capacidade_malas} malas`         } : null,
   ].filter(Boolean) as { icon: string; label: string }[]
 }
 
@@ -89,6 +104,62 @@ function SummarySection({ title, onEdit, children }: SummarySectionProps) {
   )
 }
 
+// ── Feedback de status da reserva ─────────────────────────────────────────────
+
+interface ReservationFeedbackProps {
+  error:       ReserveCarError | null
+  isRetriable: boolean
+  onRetry:     () => void
+}
+
+function ReservationFeedback({ error, isRetriable, onRetry }: ReservationFeedbackProps) {
+  if (!error) return null
+
+  const isUnavailable = error.code === 'CAR_UNAVAILABLE'
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      className="rounded-xs border border-feedback-negative bg-feedback-negative/10 p-md flex flex-col gap-xs"
+    >
+      <div className="flex items-start gap-xs">
+        <span className="material-icons text-[20px] text-feedback-negative shrink-0 mt-0.5">
+          {isUnavailable ? 'event_busy' : 'error_outline'}
+        </span>
+        <p className="font-inter text-body-md text-feedback-negative">
+          {error.message}
+        </p>
+      </div>
+
+      {isUnavailable && (
+        <p className="font-inter text-body-sm text-neutral-text">
+          Tente ajustar as datas ou escolher outro veículo.
+        </p>
+      )}
+
+      {error.code === 'VALIDATION_ERROR' && error.message.includes('perfil') && (
+        <a
+          href="/perfil"
+          className="font-inter text-body-sm text-primary underline underline-offset-2 hover:text-primary-dark"
+        >
+          Ir para Meu Perfil →
+        </a>
+      )}
+
+      {isRetriable && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="font-inter text-body-sm text-primary underline underline-offset-2 hover:text-primary-dark self-start"
+        >
+          Tentar novamente
+        </button>
+      )}
+    </div>
+  )
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export function CarDetailPage() {
@@ -97,22 +168,52 @@ export function CarDetailPage() {
   const { state: locationState } = useLocation()
   const searchState = locationState as SearchState | null
 
-  const [vehicle, setVehicle] = useState<Veiculo | null>(null)
-  const [plans, setPlans] = useState<PlanoProtecao[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [currentImageIndex, setCurrentImageIndex] = useState(0)
-  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
+  // ── Data fetching ──────────────────────────────────────────────────────────
+
+  const [vehicle,  setVehicle]  = useState<Veiculo | null>(null)
+  const [plans,    setPlans]    = useState<PlanoProtecao[]>([])
+  const [loading,  setLoading]  = useState(true)
+  const [fetchErr, setFetchErr] = useState<string | null>(null)
 
   useEffect(() => {
     if (!id) return
     setLoading(true)
-    setError(null)
+    setFetchErr(null)
     Promise.all([fetchVeiculoById(id), fetchPlanosProtecao()])
       .then(([v, p]) => { setVehicle(v); setPlans(p) })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => setFetchErr(err.message))
       .finally(() => setLoading(false))
   }, [id])
+
+  // ── Gallery ────────────────────────────────────────────────────────────────
+
+  const [currentImageIndex, setCurrentImageIndex] = useState(0)
+  const [selectedPlanId,    setSelectedPlanId]    = useState<string | null>(null)
+
+  // ── Form state (drives live price calculation) ─────────────────────────────
+
+  const [formDates, setFormDates] = useState<ReservationFormValues>({
+    pickupDate: searchState?.pickupDate ?? '',
+    pickupTime: searchState?.pickupTime ?? '',
+    returnDate: searchState?.returnDate ?? '',
+    returnTime: searchState?.returnTime ?? '',
+  })
+
+  // ── Reservation hook + auth ────────────────────────────────────────────────
+
+  const { status, error, result, isRetriable, reserve, reset } = useReserveCar()
+  const { user } = useAuth()
+
+  // Navegar para /perfil/reservas ao receber 201
+  useEffect(() => {
+    if (status === 'success' && result) {
+      navigate('/perfil/reservas', {
+        state: { novaLocacaoId: result.locacao_id },
+      })
+    }
+  }, [status, result, navigate])
+
+  // ── Loading / Error screens ────────────────────────────────────────────────
 
   if (loading) {
     return (
@@ -125,14 +226,14 @@ export function CarDetailPage() {
     )
   }
 
-  if (error || !vehicle) {
+  if (fetchErr || !vehicle) {
     return (
       <div className="min-h-screen flex flex-col bg-neutral-background">
         <Header />
         <div className="flex-1 flex flex-col items-center justify-center gap-md">
           <span className="material-icons text-[64px] text-neutral-details">error_outline</span>
           <p className="font-inter text-body-lg text-neutral-text">
-            {error ?? 'Veículo não encontrado.'}
+            {fetchErr ?? 'Veículo não encontrado.'}
           </p>
           <Button variant="ghost" onClick={() => navigate('/carros')} icon="arrow_back">
             Voltar para lista
@@ -142,7 +243,7 @@ export function CarDetailPage() {
     )
   }
 
-  // ── Derived values ──────────────────────────────────────────────────────────
+  // ── Derived values ─────────────────────────────────────────────────────────
 
   const sortedImages = [...vehicle.imagens_veiculo].sort((a, b) => a.ordem - b.ordem)
   const displayImages: (string | null)[] = sortedImages.length > 0
@@ -161,23 +262,20 @@ export function CarDetailPage() {
     vehicle.transmissao === 'cvt'    ? 'CVT'    :
                                        'Automático'
   const subtitle = `${catLabel} — ${transLabel}`
-  const group = vehicle.grupos?.nome ?? `Categoria ${catLabel}`
+  const group    = vehicle.grupos?.nome ?? `Categoria ${catLabel}`
   const features = buildFeatures(vehicle)
 
-  const pickupDate     = searchState?.pickupDate
-  const pickupTime     = searchState?.pickupTime ?? '—'
-  const returnDate     = searchState?.returnDate
-  const returnTime     = searchState?.returnTime ?? '—'
-  const pickupLocation = searchState?.location ?? '—'
-  const days = calcDays(pickupDate, returnDate)
-
-  const pricePerDay    = Number(vehicle.preco_por_dia)
-  const vehicleTotal   = pricePerDay * days
-  const selectedPlan   = plans.find((p) => p.id === selectedPlanId) ?? null
+  const pricePerDay     = Number(vehicle.preco_por_dia)
+  const days            = calcDays(formDates)
+  const vehicleTotal    = pricePerDay * days
+  const selectedPlan    = plans.find((p) => p.id === selectedPlanId) ?? null
   const protectionTotal = selectedPlan ? Number(selectedPlan.preco_por_dia) * days : 0
-  const grandTotal     = vehicleTotal + protectionTotal
+  const grandTotal      = vehicleTotal + protectionTotal
 
-  // ── Handlers ────────────────────────────────────────────────────────────────
+  const isSubmitting = status === 'submitting'
+  const pickupLocation = searchState?.location ?? '—'
+
+  // ── Handlers ───────────────────────────────────────────────────────────────
 
   function handleProtectionSelect(planId: string) {
     setSelectedPlanId((prev) => (prev === planId ? null : planId))
@@ -191,30 +289,24 @@ export function CarDetailPage() {
     setCurrentImageIndex((i) => (i === displayImages.length - 1 ? 0 : i + 1))
   }
 
-  function handleReserve() {
-    navigate(`/reserva/${vehicle.id}`, {
-      state: {
-        vehicleId:             vehicle.id,
-        vehicleTitle:          title,
-        vehicleSubtitle:       subtitle,
-        vehicleGroup:          group,
-        pricePerDay,
-        pickupDate:            pickupDate ?? '',
-        pickupTime,
-        pickupLocation,
-        returnDate:            returnDate ?? '',
-        returnTime,
-        returnLocation:        pickupLocation,
-        days,
-        protectionId:          selectedPlan?.id ?? null,
-        protectionTitle:       selectedPlan?.nome ?? null,
-        protectionPricePerDay: selectedPlan ? Number(selectedPlan.preco_por_dia) : 0,
-        grandTotal,
-      },
+  /** Chamado pelo ReservationForm após validação de datas bem-sucedida */
+  function handleFormSubmit(values: ReservationFormValues) {
+    // Verificação de autenticação antes de sair para a rede
+    if (!user) {
+      navigate(`/auth`, { state: { redirect: `/carros/${vehicle.id}` } })
+      return
+    }
+
+    reserve({
+      veiculo_id:          vehicle.id,
+      start_at:            toISO(values.pickupDate, values.pickupTime),
+      end_at:              toISO(values.returnDate,  values.returnTime),
+      filial_retirada_id:  null,
+      filial_devolucao_id: null,
     })
   }
 
-  // ── Render ──────────────────────────────────────────────────────────────────
+  // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
     <div className="min-h-screen flex flex-col bg-neutral-background">
@@ -289,7 +381,7 @@ export function CarDetailPage() {
 
             <div className="flex items-baseline gap-1">
               <span className="font-exo font-bold text-heading-md text-primary">
-                R${pricePerDay}
+                {formatCurrency(pricePerDay)}
               </span>
               <span className="font-inter text-body-lg text-neutral-text">/diária</span>
             </div>
@@ -355,6 +447,7 @@ export function CarDetailPage() {
 
             <div className="flex flex-col gap-lg p-lg">
 
+              {/* Veículo */}
               <SummarySection title="Veículo" onEdit={() => navigate('/carros')}>
                 <div className="flex flex-col gap-xs">
                   <p className="font-exo font-bold text-heading-xs text-neutral-text">{title}</p>
@@ -366,53 +459,46 @@ export function CarDetailPage() {
 
               <Divider />
 
-              <SummarySection title="Retirada">
-                <div className="flex flex-col gap-xxs font-inter text-body-md text-neutral-text">
-                  <div className="flex gap-xs">
-                    <span className="font-exo font-bold text-heading-xs">Data:</span>
-                    <span className="self-center">{formatDate(pickupDate)}</span>
-                  </div>
-                  <div className="flex gap-xs">
-                    <span className="font-exo font-bold text-heading-xs">Horário:</span>
-                    <span className="self-center">{pickupTime}</span>
-                  </div>
-                  <div className="flex gap-xs">
-                    <span className="font-exo font-bold text-heading-xs">Local:</span>
-                    <span className="self-center">{pickupLocation}</span>
-                  </div>
-                </div>
-              </SummarySection>
+              {/* ── Formulário de datas: Retirada + Devolução ──
+                  Substitui o bloco estático anterior. O ReservationForm
+                  renderiza internamente os dois campos e um <Divider />.
+                  O botão submit fica no footer abaixo via form={FORM_ID}. */}
+              <ReservationForm
+                formId={FORM_ID}
+                initialValues={{
+                  pickupDate: formDates.pickupDate,
+                  pickupTime: formDates.pickupTime,
+                  returnDate: formDates.returnDate,
+                  returnTime: formDates.returnTime,
+                }}
+                onSubmit={handleFormSubmit}
+                onValuesChange={setFormDates}
+                isSubmitting={isSubmitting}
+              />
 
               <Divider />
 
-              <SummarySection title="Devolução">
-                <div className="flex flex-col gap-xxs font-inter text-body-md text-neutral-text">
-                  <div className="flex gap-xs">
-                    <span className="font-exo font-bold text-heading-xs">Data:</span>
-                    <span className="self-center">{formatDate(returnDate)}</span>
-                  </div>
-                  <div className="flex gap-xs">
-                    <span className="font-exo font-bold text-heading-xs">Horário:</span>
-                    <span className="self-center">{returnTime}</span>
-                  </div>
-                  <div className="flex gap-xs">
-                    <span className="font-exo font-bold text-heading-xs">Local:</span>
-                    <span className="self-center">{pickupLocation}</span>
-                  </div>
-                </div>
-              </SummarySection>
+              {/* Local de retirada (informativo; sem picker por enquanto) */}
+              {pickupLocation !== '—' && (
+                <>
+                  <SummarySection title="Local de retirada">
+                    <p className="font-inter text-body-md text-neutral-text">{pickupLocation}</p>
+                  </SummarySection>
+                  <Divider />
+                </>
+              )}
 
-              <Divider />
-
+              {/* Diárias */}
               <SummarySection title="Diárias">
                 <SummaryRow
-                  label={`${days}×R$${pricePerDay},00`}
-                  value={`R$${vehicleTotal},00`}
+                  label={`${days}× ${formatCurrency(pricePerDay)}`}
+                  value={formatCurrency(vehicleTotal)}
                 />
               </SummarySection>
 
               <Divider />
 
+              {/* Proteção */}
               <SummarySection
                 title="Proteção"
                 onEdit={selectedPlanId ? () => setSelectedPlanId(null) : undefined}
@@ -427,23 +513,68 @@ export function CarDetailPage() {
                       {selectedPlan.nome}
                     </p>
                     <SummaryRow
-                      label={`${days}×R$${Number(selectedPlan.preco_por_dia)},00`}
-                      value={`R$${protectionTotal},00`}
+                      label={`${days}× ${formatCurrency(Number(selectedPlan.preco_por_dia))}`}
+                      value={formatCurrency(protectionTotal)}
                     />
                   </div>
                 )}
               </SummarySection>
             </div>
 
+            {/* ── Footer do card: feedback + botão ── */}
             <div className="bg-primary flex flex-col gap-md px-lg py-lg">
+
+              {/* Área de mensagem de erro (aria-live já está no componente) */}
+              {status === 'error' && (
+                <div className="bg-white/10 rounded-xs p-sm">
+                  <ReservationFeedback
+                    error={error}
+                    isRetriable={isRetriable}
+                    onRetry={() => {
+                      reset()
+                      // Re-dispara o form (simula novo clique)
+                      document.getElementById(FORM_ID)?.requestSubmit()
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* Linha de total */}
               <div className="flex items-center justify-between">
                 <span className="font-exo font-bold text-heading-md text-white">Valor total:</span>
-                <span className="font-exo font-bold text-heading-md text-white">R${grandTotal},00</span>
+                <span className="font-exo font-bold text-heading-md text-white">
+                  {formatCurrency(grandTotal)}
+                </span>
               </div>
 
-              <Button variant="secondary" className="w-full" onClick={handleReserve}>
-                Confirmar reserva
+              {/* Botão que aciona o <form id={FORM_ID}> fora do footer */}
+              <Button
+                variant="secondary"
+                className="w-full"
+                type="submit"
+                form={FORM_ID}
+                disabled={isSubmitting}
+                aria-busy={isSubmitting}
+              >
+                {isSubmitting
+                  ? (
+                    <span className="flex items-center gap-xs">
+                      <span className="material-icons text-[18px] animate-spin">sync</span>
+                      Reservando…
+                    </span>
+                  )
+                  : !user
+                    ? 'Entrar para reservar'
+                    : 'Reservar agora'
+                }
               </Button>
+
+              {/* Texto auxiliar se não estiver logado */}
+              {!user && (
+                <p className="font-inter text-body-sm text-white/80 text-center">
+                  Você será redirecionado para o login.
+                </p>
+              )}
             </div>
           </div>
         </aside>
