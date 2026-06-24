@@ -9,12 +9,23 @@ export interface ReserveCarRequest {
   observacoes?: string | null
 }
 
-export interface ReserveCarResponse {
-  locacao_id: string
-  veiculo_id: string
-  start_at: string
-  end_at: string
-  status: string                    // "pendente"
+// Resposta 202: reserva enfileirada — use job_id para consultar o status
+export interface ReserveCarAccepted {
+  job_id:  string
+  status:  'pending'
+  message: string
+}
+
+// Resposta do endpoint GET /reserve-status?job_id=<uuid>
+export interface ReserveStatusResponse {
+  job_id:        string
+  veiculo_id:    string
+  user_id:       string
+  status:        'pending' | 'success' | 'error'
+  locacao_id:    string | null
+  error_message: string | null
+  created_at:    string
+  updated_at:    string
 }
 
 // ── Error types ───────────────────────────────────────────────────────────────
