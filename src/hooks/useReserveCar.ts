@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react'
 import { reserveCarAtomic } from '../services/reservations'
 import type {
   ReserveCarRequest,
-  ReserveCarResponse,
+  ReserveCarAccepted,
   ReserveCarError,
   ReserveCarStatus,
 } from '../types/reservas'
@@ -51,8 +51,8 @@ export interface UseReserveCarReturn {
   status: ReserveCarStatus
   /** Erro tipado da última tentativa falha, ou null */
   error: ReserveCarError | null
-  /** Dados da resposta bem-sucedida, ou null */
-  result: ReserveCarResponse | null
+  /** Dados da resposta bem-sucedida (202 Accepted), ou null */
+  result: ReserveCarAccepted | null
   /** true se o erro for retriable (HTTP 500 / erro de rede) */
   isRetriable: boolean
   /**
@@ -70,7 +70,7 @@ export interface UseReserveCarReturn {
 export function useReserveCar(): UseReserveCarReturn {
   const [status, setStatus] = useState<ReserveCarStatus>('idle')
   const [error,  setError]  = useState<ReserveCarError | null>(null)
-  const [result, setResult] = useState<ReserveCarResponse | null>(null)
+  const [result, setResult] = useState<ReserveCarAccepted | null>(null)
 
   const reserve = useCallback(async (request: ReserveCarRequest) => {
     // Previne double-submit enquanto já há uma requisição em voo

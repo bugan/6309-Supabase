@@ -204,11 +204,11 @@ export function CarDetailPage() {
   const { status, error, result, isRetriable, reserve, reset } = useReserveCar()
   const { user } = useAuth()
 
-  // Navegar para /perfil/reservas ao receber 201
+  // Navegar para /perfil/reservas ao receber 202 com job_id para polling
   useEffect(() => {
     if (status === 'success' && result) {
       navigate('/perfil/reservas', {
-        state: { novaLocacaoId: result.locacao_id },
+        state: { pendingJobId: result.job_id },
       })
     }
   }, [status, result, navigate])

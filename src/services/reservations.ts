@@ -1,18 +1,20 @@
 import { supabase } from '../lib/supabase'
-import type { ReserveCarRequest, ReserveCarResponse, ReserveCarError } from '../types/reservas'
+import type {
+  ReserveCarRequest,
+  ReserveCarAccepted,
+  ReserveStatusResponse,
+  ReserveCarError,
+} from '../types/reservas'
 
 // ── reserveCarAtomic ──────────────────────────────────────────────────────────
 // Chama a Edge Function reserve-car com o JWT do usuário logado.
+// Retorna 202 Accepted com job_id para polling assíncrono.
 // Lança ReserveCarError em qualquer status HTTP >= 400.
-//
-// Exemplo de uso:
-//   const resultado = await reserveCarAtomic(request, idempotencyKey)
-//   // resultado.locacao_id, .status, .start_at, .end_at
 
 export async function reserveCarAtomic(
   request: ReserveCarRequest,
   idempotencyKey: string,
-): Promise<ReserveCarResponse> {
+): Promise<ReserveCarAccepted> {
   // Obter JWT do usuário — usamos a sessão do cliente Supabase (não service role)
   // para que auth.uid() funcione corretamente na RPC SECURITY DEFINER.
   const { data: { session } } = await supabase.auth.getSession()
@@ -59,7 +61,7 @@ export async function reserveCarAtomic(
   }
 
   if (response.ok) {
-    return body as unknown as ReserveCarResponse
+    return body as unknown as ReserveCarAccepted
   }
 
   // ── Mapeamento de erros HTTP → ReserveCarError ────────────────────────────
@@ -118,4 +120,43 @@ export async function reserveCarAtomic(
     message:    'Ocorreu um erro interno. Você pode tentar novamente.',
     statusCode: status,
   } satisfies ReserveCarError
+}
+
+// ── getReserveStatus ──────────────────────────────────────────────────────────
+// Consulta o status de uma reserva enfileirada via job_id.
+// Usado para polling em MyReservationsPage após receber 202.
+
+export async function getReserveStatus(jobId: string): Promise<ReserveStatusResponse> {
+  const { data: { session } } = await supabase.auth.getSession()
+
+  if (!session?.access_token) {
+    throw new Error('UNAUTHORIZED')
+  }
+
+  const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/reserve-status?job_id=${encodeURIComponent(jobId)}`
+
+  const response = await fetch(url, {
+    headers: { 'Authorization': `Bearer ${session.access_token}` },
+  })
+
+  if (!response.ok) {
+    throw new Error(`reserve-status error: ${response.status}`)
+  }
+
+  return response.json() as Promise<ReserveStatusResponse>
+}
+
+// ── fetchPendingJobs ──────────────────────────────────────────────────────────
+// Retorna todos os jobs com status='pending' do usuário logado.
+// RLS garante que cada usuário veja apenas seus próprios registros.
+
+export async function fetchPendingJobs(): Promise<{ job_id: string; created_at: string }[]> {
+  const { data, error } = await supabase
+    .from('reservas_status')
+    .select('job_id, created_at')
+    .eq('status', 'pending')
+    .order('created_at', { ascending: false })
+
+  if (error) throw new Error(error.message)
+  return (data ?? []) as { job_id: string; created_at: string }[]
 }

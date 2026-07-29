@@ -2,8 +2,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 // ── Constantes ─────────────────────────────────────────────────────────────
 
-const TOLERANCIA_MINUTOS = 5          // tolerância para datas "no passado"
-const DURACAO_MINIMA_MS  = 60 * 60 * 1000   // 1 hora
+const TOLERANCIA_MINUTOS = 5
+const DURACAO_MINIMA_MS  = 60 * 60 * 1000  // 1 hora
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -42,15 +42,13 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'Token de autenticação ausente' }, 401)
   }
 
-  // Idempotency-Key é obrigatória
+  // Idempotency-Key obrigatória — incluída no payload da fila
   const idempotencyKey = req.headers.get('Idempotency-Key')?.trim() || null
   if (!idempotencyKey) {
     return json({ error: 'O header Idempotency-Key é obrigatório' }, 400)
   }
 
-  // ── 2. Cliente com contexto do usuário (não service role) ────────────────
-  // Usando anon key + JWT do usuário garante que auth.uid() funcione
-  // dentro da função SECURITY DEFINER no Postgres.
+  // ── 2. Cliente com contexto do usuário (anon key + JWT) ──────────────────
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_ANON_KEY')!,
@@ -102,7 +100,6 @@ Deno.serve(async (req: Request) => {
 
   const agora = new Date()
 
-  // Tolerância de alguns minutos para clock skew entre cliente e servidor
   if (startDate < new Date(agora.getTime() - TOLERANCIA_MINUTOS * 60 * 1000)) {
     return json({ error: 'start_at não pode estar no passado' }, 400)
   }
@@ -115,7 +112,6 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'A duração mínima da reserva é 1 hora' }, 400)
   }
 
-  // Validação dos campos opcionais de UUID
   if (filial_retirada_id !== null) {
     if (typeof filial_retirada_id !== 'string' || !isValidUuid(filial_retirada_id)) {
       return json({ error: 'filial_retirada_id inválido (deve ser UUID)' }, 400)
@@ -135,78 +131,66 @@ Deno.serve(async (req: Request) => {
     .maybeSingle()
 
   if (veiculoErr) {
-    console.error(`[reserve-car] erro ao verificar veículo ${JSON.stringify({ veiculo_id, user_id: user.id, error: veiculoErr.message })}`)
+    console.error(`[reserve-car] erro ao verificar veículo`, JSON.stringify({ veiculo_id, user_id: user.id, error: veiculoErr.message }))
     return json({ error: 'Erro interno ao verificar o veículo' }, 500)
   }
 
   if (!veiculoExiste) {
-    console.warn(`[reserve-car] veículo não encontrado ${JSON.stringify({ veiculo_id, user_id: user.id })}`)
+    console.warn(`[reserve-car] veículo não encontrado`, JSON.stringify({ veiculo_id, user_id: user.id }))
     return json({ error: 'Veículo não encontrado', veiculo_id }, 404)
   }
 
-  // ── 6. Chamada atômica via RPC ───────────────────────────────────────────
-  console.info(`[reserve-car] iniciando reserva ${JSON.stringify({ veiculo_id, user_id: user.id, start_at: startDate.toISOString(), end_at: endDate.toISOString() })}`)
+  // ── 6. Enfileirar reserva via RPC atômica ────────────────────────────────
+  // reserva_enqueue: insere reservas_status + pgmq.send em uma transação
+  console.info(`[reserve-car] enfileirando reserva`, JSON.stringify({
+    veiculo_id,
+    user_id:  user.id,
+    start_at: startDate.toISOString(),
+    end_at:   endDate.toISOString(),
+  }))
 
-  const { data, error: rpcError } = await supabase.rpc('reservar_veiculo_atomico', {
+  const { data: enqueueResult, error: enqueueErr } = await supabase.rpc('reserva_enqueue', {
     p_veiculo_id:          veiculo_id,
     p_start_at:            startDate.toISOString(),
     p_end_at:              endDate.toISOString(),
-    p_cliente_id:          user.id,
-    p_filial_retirada_id:  filial_retirada_id ?? null,
+    p_filial_retirada_id:  filial_retirada_id  ?? null,
     p_filial_devolucao_id: filial_devolucao_id ?? null,
-    p_observacoes:         observacoes ?? null,
+    p_observacoes:         typeof observacoes === 'string' ? observacoes : null,
     p_idempotency_key:     idempotencyKey,
   })
 
-  if (rpcError) {
-    // Mapear erros do Postgres para códigos HTTP semânticos
-    const msg = rpcError.message ?? ''
+  if (enqueueErr) {
+    const msg = enqueueErr.message ?? ''
 
-    if (msg.includes('VEICULO_INDISPONIVEL') || msg.includes('VEICULO_BLOQUEADO')) {
-      console.warn(`[reserve-car] veículo indisponível no período ${JSON.stringify({ veiculo_id, user_id: user.id, start_at: startDate.toISOString(), end_at: endDate.toISOString() })}`)
-      return json({
-        error: 'CAR_UNAVAILABLE',
-        details: {
-          veiculo_id,
-          start_at: startDate.toISOString(),
-          end_at:   endDate.toISOString(),
-        },
-      }, 409)
-    }
-
-    if (msg.includes('FORBIDDEN')) {
-      console.warn(`[reserve-car] acesso negado ${JSON.stringify({ veiculo_id, user_id: user.id })}`)
-      return json({ error: 'Acesso negado' }, 403)
-    }
-
-    if (msg.includes('IDEMPOTENCY_CONFLICT')) {
-      console.warn(`[reserve-car] conflito de idempotency key ${JSON.stringify({ veiculo_id, user_id: user.id, idempotency_key: idempotencyKey })}`)
-      return json({
-        error: 'A Idempotency-Key foi usada com parâmetros diferentes',
-      }, 422)
-    }
-
-    // Erros de FK (cliente não cadastrado, filial inexistente, etc.)
     if (msg.includes('foreign key') || msg.includes('violates')) {
-      console.warn(`[reserve-car] FK violation ${JSON.stringify({ veiculo_id, user_id: user.id, msg })}`)
+      console.warn(`[reserve-car] FK violation`, JSON.stringify({ veiculo_id, user_id: user.id, msg }))
       return json({ error: 'Dados inválidos: filial não encontrada' }, 400)
     }
 
-    // Erro inesperado — não expor detalhes internos
-    console.error(`[reserve-car] rpc error inesperado ${JSON.stringify({ veiculo_id, user_id: user.id, code: rpcError.code, hint: rpcError.hint, msg })}`)
+    console.error(`[reserve-car] erro ao enfileirar reserva`, JSON.stringify({
+      veiculo_id,
+      user_id: user.id,
+      code:    enqueueErr.code,
+      msg,
+    }))
     return json({ error: 'Erro interno ao processar a reserva' }, 500)
   }
 
-  // ── 7. Sucesso ───────────────────────────────────────────────────────────
-  console.info(`[reserve-car] reserva criada com sucesso ${JSON.stringify({ locacao_id: data.locacao_id, veiculo_id: data.veiculo_id, user_id: user.id, start_at: data.start_at, end_at: data.end_at, status: data.status })}`)
+  const jobId    = (enqueueResult as Record<string, unknown>).job_id as string
+  const isIdemp  = (enqueueResult as Record<string, unknown>).idempotent as boolean
+
+  console.info(`[reserve-car] reserva enfileirada`, JSON.stringify({
+    job_id:      jobId,
+    veiculo_id,
+    user_id:     user.id,
+    idempotent:  isIdemp,
+  }))
 
   return json({
-    locacao_id: data.locacao_id,
-    veiculo_id: data.veiculo_id,
-    start_at:   data.start_at,
-    end_at:     data.end_at,
-    status:     data.status,
-  }, 201)
+    job_id:   jobId,
+    status:   'pending',
+    message:  'Reserva em processamento',
+  }, 202)
 })
 
 /*
@@ -227,23 +211,15 @@ Exemplo de requisição:
     "observacoes":         "Preciso de cadeirinha infantil"
   }
 
-Resposta 201 Created:
+Resposta 202 Accepted:
   {
-    "locacao_id": "99887766-...",
-    "veiculo_id": "a1b2c3d4-...",
-    "start_at":   "2026-06-10T09:00:00+00:00",
-    "end_at":     "2026-06-12T09:00:00+00:00",
-    "status":     "pendente"
+    "job_id":  "99887766-...",
+    "status":  "pending",
+    "message": "Reserva em processamento"
   }
 
-Resposta 409 Conflict:
-  {
-    "error": "CAR_UNAVAILABLE",
-    "details": {
-      "veiculo_id": "a1b2c3d4-...",
-      "start_at":   "2026-06-10T09:00:00.000Z",
-      "end_at":     "2026-06-12T09:00:00.000Z"
-    }
-  }
+Consultar status:
+  GET /functions/v1/reserve-status?job_id=99887766-...
+  Authorization: Bearer <JWT do usuário>
 ───────────────────────────────────────────────────────────────────────────────
 */
